@@ -74,38 +74,52 @@
 
 
 // Virtqueue Descriptor Table entry
+// Its job is to tell the device where the data is located, how much of it there is, and how to handle it
+// Його завдання - повідомити пристрою, де знаходяться дані, скільки їх і як із ними працювати
 struct virtq_desc
 {
-    uint64_t addr;
-    uint32_t len;
-    uint16_t flags;
-    uint16_t next;
+    uint64_t addr; // physical address of the buffer in memory
+    uint32_t len; // buffer size i bytes
+    uint16_t flags; // descriptor flags
+    uint16_t next; // index of the next descriptor
+
+    // desc.addr = 0x80010000; desc.len = 512; desc.flags = 0; desc.next = 1;
 } __attribute__((packed));
 
 // Virtqueue Available Ring
+// The part of Virtqueue through which the driver notifies the device of queued requests
+// Частина Virtqueue, через яку драйвер повідомляє пристрою про підготовлені запити
 struct virtq_avail
 {
-    uint16_t flags;
-    uint16_t index;
-    uint16_t ring[VIRTQ_ENTRY_NUM]
-} __attribute__((packed));
+    uint16_t flags; // AvailableRing flags
+    uint16_t index; // counter for added elements
+    uint16_t ring[VIRTQ_ENTRY_NUM] // an array of descriptor indices that can be processed
+
+    // avail.ring[0] = 0; avail.index++;
+} __attribute__((packed)); 
 
 // Virtqueue Used Ring entry
+// Is used by the device to notify users of completed requests
+// (це один елемент Used Ring) Використовується пристоєм для повідомлення про завершені запити
 struct virtq_used_elem
 {
-    uint32_t id;
-    uint32_t len;
+    uint32_t id; // initial query descriptor identifier
+    uint32_t len; // number of bytes written by the device to the request buffers
 } __attribute__((packed));
 
 // Virtqueue Used Ring
+// The area where the device notifies the driver of completed requests
+// Область, у якій пристрій повідомляє драйверу про завершені запити
 struct virtq_used
 {
-    uint16_t flags;
-    uint16_t index;
-    struct virtq_used_elem ring[VIRTQ_ENTRY_NUM];
+    uint16_t flags; // UsedRing flags
+    uint16_t index; // counter of completed items
+    struct virtq_used_elem ring[VIRTQ_ENTRY_NUM]; // array of information about completed requests
 } __attribute__((packed));
 
 // Virtqueue
+// Combines the Virtqueue segments and the additional data required by the driver
+// Об'єднує всі частини Virtqueue та додаткові дані, які потрібні драйверу
 struct virtio_virtq
 {
     struct virtq_desc descs[VIRTQ_ENTRY_NUM];
@@ -114,17 +128,28 @@ struct virtio_virtq
     int queue_index;
     volatile uint16_t *used_index;
     uint16_t last_used_index;
+
+    // vq->used_index = &vq->used.index;
+    // if (vq->last_used_index != *vq->used_index) { there is a completed request }
 } __attribute__((packed));
 
 // Virtio-blk request
+// Describes exactly what we want to do with the disk
+// Описує, що саме ми хочемо зробити з диском (описує сам запит до диска)
 struct virtio_blk_req
 {
-    uint32_t type;
-    uint32_t reserved;
-    uint64_t sector;
-    uint8_t data[512];
-    uint8_t status;
+    uint32_t type; // operation type: read or write
+    uint32_t reserved; // reserved field
+    uint64_t sector; // disk sector number
+    uint8_t data[512]; // buffer for 512 bytes of data
+    uint8_t status; // query result
+
+    // req.type = VIRITO_BLK_T_IN;
+    // req.sector = 5;
+    // After processing, the device will write the read data to 'req.data' and the result of 
+    // the operation to 'req.status'
 } __attribute__((packed));
+
 
 
 struct process
