@@ -1,6 +1,3 @@
-// typedef unsigned char uint8_t;
-// typedef unsigned int uint32_t;
-// typedef uint32_t size_t;
 #include "kernel.h"
 #include "common.h"
 
@@ -21,6 +18,11 @@ struct process *proc_a;
 struct process *proc_b;
 struct process *current_proc; // Currently running process
 struct process *idle_proc; // Idle process
+
+struct virtio_virtq *blk_request_vq; // our queue of requests
+struct virtio_blk_req *blk_req; // request buffer (in RAM)
+paddr_t blk_req_paddr; // his physical address
+uint64_t blk_capacity; // desk size in bytes
 
 
 
@@ -426,11 +428,45 @@ void virtio_reg_fetch_and_or32(unsigned offset, uint32_t value)
     virtio_reg_write32(offset, virtio_reg_read32(offset) | value);
 }
 
+void virtio_blk_init(void)
+{
+    if (virtio_reg_read32(VIRTIO_REG_MAGIC) != 0x74726976)
+        PANIC("virtio: invalid magic value");
+    if (virtio_reg_read32(VIRTIO_REG_VERSION) != 1)
+        PANIC("virtio: invalid version");
+    if (virtio_reg_read32(VIRTIO_REG_DEVICE_ID) != VIRTIO_DEVICE_BLK)
+        PANIC("virtio: invalid device id");
+
+    // 1. Reset the device
+    virtio_reg_write32(VIRTIO_REG_DEVICE_STATUS, 0);
+    // 2. Set the ACKNOWLEDGE status bit: We found the device
+    virtio_reg_fetch_and_or32(VIRTIO_REG_DEVICE_STATUS, VIRTIO_STATUS_ACK);
+    // 3. Set the DRIVER status bit: We know how to use the device
+    virtio_reg_fetch_and_or32(VIRTIO_REG_DEVICE_STATUS, VIRTIO_STATUS_DRIVER);
+    // Set our page size: We use 4KB pages. This defines PFN (page frame number) calculation
+    virtio_reg_write32(VIRTIO_REG_PAGE_SIZE, PAGE_SIZE);
+    // Initialize a queue for disk read/write requests
+    blk_request_vq = virtq_init(0);
+    // 6. Set the DRIVER_OK status bit: We can now use the device
+    virtio_reg_write32(VIRTIO_REG_DEVICE_STATUS, VIRTIO_STATUS_DRIVER_OK);
+
+    // Get the disk capacity
+    blk_capacity = virtio_reg_read64(VIRTIO_REG_DEVICE_CONFIG + 0) * SECTOR_SIZE;
+    printf("virtio-blk: capacity is %d bytes\n", (int)blk_capacity);
+
+    // Allocate a region to store requests to the device
+    blk_req_paddr = alloc_pages(align_up(sizeof(*blk_req), PAGE_SIZE) / PAGE_SIZE);
+    blk_req = (struct virtio_blk_req *) blk_req_paddr;
+}
+
+
 
 void kernel_main(void)
 {
     memset(__bss, 0, (size_t) __bss_end - (size_t) __bss);
     WRITE_CSR(stvec,(uint32_t) kernel_entry);
+
+    virtio_blk_init();
 
     printf("\n\nHello World\n\n");
     
